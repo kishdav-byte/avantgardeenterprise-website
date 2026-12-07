@@ -19,7 +19,7 @@ function countWords(text: string): number {
 
 /**
  * POST /api/rubric-coach/assignments/[id]/drafts
- * Carries one or more outline blocks (`rc_outline_sections`) into `rc_draft_sections`
+ * Ensures `rc_draft_sections` rows exist for one or more `rc_outline_sections` IDs
  * without auto-generating any draft prose.
  */
 export async function POST(req: NextRequest, { params }: Ctx) {
@@ -116,6 +116,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
 /**
  * PATCH /api/rubric-coach/assignments/[id]/drafts
  * Debounced save for a student's section draft content (+ optional version snapshot).
+ * Supports updating by `id` OR upserting directly by `outline_section_id`.
  */
 export async function PATCH(req: NextRequest, { params }: Ctx) {
     const auth = await requireSessionUser()
@@ -131,16 +132,69 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     }
 
     const word_count = countWords(parsed.data.content)
-    const { data: draft, error } = await auth.db
-        .from('rc_draft_sections')
-        .update({ content: parsed.data.content, word_count })
-        .eq('id', parsed.data.id)
-        .eq('assignment_id', id)
-        .eq('user_id', auth.userId)
-        .select('*')
-        .maybeSingle()
+    let draft: RcDraftSection | null = null
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    if (parsed.data.id) {
+        const { data, error } = await auth.db
+            .from('rc_draft_sections')
+            .update({ content: parsed.data.content, word_count })
+            .eq('id', parsed.data.id)
+            .eq('assignment_id', id)
+            .eq('user_id', auth.userId)
+            .select('*')
+            .maybeSingle()
+        if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+        draft = (data as RcDraftSection | null) ?? null
+    } else if (parsed.data.outline_section_id) {
+        const { data: existing } = await auth.db
+            .from('rc_draft_sections')
+            .select('*')
+            .eq('assignment_id', id)
+            .eq('user_id', auth.userId)
+            .eq('outline_section_id', parsed.data.outline_section_id)
+            .order('created_at', { ascending: true })
+            .limit(1)
+            .maybeSingle()
+
+        if (existing) {
+            const { data, error } = await auth.db
+                .from('rc_draft_sections')
+                .update({ content: parsed.data.content, word_count })
+                .eq('id', existing.id)
+                .eq('assignment_id', id)
+                .eq('user_id', auth.userId)
+                .select('*')
+                .single()
+            if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+            draft = data as RcDraftSection
+        } else {
+            const { data: outlineSec } = await auth.db
+                .from('rc_outline_sections')
+                .select('*')
+                .eq('id', parsed.data.outline_section_id)
+                .eq('assignment_id', id)
+                .eq('user_id', auth.userId)
+                .maybeSingle()
+            if (!outlineSec) return NextResponse.json({ error: 'Outline block not found' }, { status: 404 })
+            const spec = getOutlineBlockSpec((outlineSec as RcOutlineSection).label)
+            const { data, error } = await auth.db
+                .from('rc_draft_sections')
+                .insert({
+                    user_id: auth.userId,
+                    assignment_id: id,
+                    outline_section_id: outlineSec.id,
+                    label: spec?.title ?? (outlineSec as RcOutlineSection).label,
+                    position: spec?.position ?? (outlineSec as RcOutlineSection).position,
+                    content: parsed.data.content,
+                    word_count,
+                })
+                .select('*')
+                .single()
+            if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+            draft = data as RcDraftSection
+        }
+    }
+
     if (!draft) return NextResponse.json({ error: 'Draft section not found' }, { status: 404 })
 
     if (parsed.data.snapshot && parsed.data.content.trim().length > 0) {
@@ -149,6 +203,14 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
             draft_section_id: draft.id,
             content: parsed.data.content,
         })
+    }
+
+    if (word_count > 0 && assignment.status === 'not_started') {
+        await auth.db
+            .from('rc_assignments')
+            .update({ status: 'in_progress' })
+            .eq('id', id)
+            .eq('user_id', auth.userId)
     }
 
     return NextResponse.json({ draft })

@@ -266,6 +266,12 @@ export function IntakeWizard({
                             </button>
                         </div>
                     ))}
+                    {items.some((i) => i.kind === 'paper' && i.buffer_hours === 0) && (
+                        <p className="text-xs text-amber-200 bg-amber-500/10 border border-amber-500/25 rounded-lg p-2.5">
+                            Heads up: choosing &ldquo;No buffer&rdquo; on a multi-page paper leaves zero margin before the hard
+                            deadline for outlining, drafting, and rubric self-audit (48–72h buffer recommended).
+                        </p>
+                    )}
                     <button
                         onClick={() => setItems((prev) => [...prev, blankItem()])}
                         className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-accent"

@@ -30,13 +30,18 @@ export function MilestoneAgenda({
         return () => clearInterval(id)
     }, [])
 
-    const days = useMemo(() => {
+    const { days, earliestIncompleteId } = useMemo(() => {
         const horizon = now + 14 * 86_400_000
         const rows: AgendaRow[] = []
+        const allOpen: { id: string; dueMs: number; position: number }[] = []
+
         for (const a of assignments) {
             if (a.status === 'submitted' || a.status === 'graded') continue
             for (const m of a.rc_milestones ?? []) {
                 const t = new Date(m.due_at).getTime()
+                if (!m.completed_at) {
+                    allOpen.push({ id: m.id, dueMs: t, position: m.position })
+                }
                 if (t <= horizon && (!m.completed_at || t > now - 86_400_000)) {
                     rows.push({
                         id: m.id,
@@ -60,13 +65,18 @@ export function MilestoneAgenda({
                 })
             }
         }
+
+        allOpen.sort((x, y) => x.dueMs - y.dueMs || x.position - y.position)
         rows.sort((x, y) => new Date(x.dueAt).getTime() - new Date(y.dueAt).getTime())
         const grouped = new Map<string, AgendaRow[]>()
         for (const r of rows) {
             const key = new Date(r.dueAt).getTime() < now && !r.done ? 'Overdue' : fmtDay(r.dueAt)
             grouped.set(key, [...(grouped.get(key) ?? []), r])
         }
-        return Array.from(grouped.entries())
+        return {
+            days: Array.from(grouped.entries()),
+            earliestIncompleteId: allOpen[0]?.id ?? null,
+        }
     }, [assignments, now])
 
     async function toggle(row: AgendaRow) {
@@ -111,14 +121,29 @@ export function MilestoneAgenda({
                                                 {r.done ? <Check size={16} /> : <Circle size={16} />}
                                             </span>
                                             <span className="flex-1 min-w-0">
-                                                <span className={`block text-sm font-semibold ${r.done ? 'line-through' : ''}`}>
-                                                    {r.title}
+                                                <span className="flex flex-wrap items-center gap-2">
+                                                    <span className={`text-sm font-semibold ${r.done ? 'line-through' : ''}`}>
+                                                        {r.title}
+                                                    </span>
+                                                    {!r.done && !r.isDeadline && r.id === earliestIncompleteId && (
+                                                        <span className="px-1.5 py-0.5 rounded bg-accent/15 text-accent text-[9px] font-black uppercase tracking-wider">
+                                                            Next up
+                                                        </span>
+                                                    )}
                                                 </span>
                                                 <span className="block text-xs text-white/40 truncate">
                                                     {r.assignmentTitle} · {PHASE_LABEL[r.phase] ?? r.phase}
                                                 </span>
                                             </span>
-                                            <span className="text-[10px] text-white/40 whitespace-nowrap">{relative(r.dueAt)}</span>
+                                            <span
+                                                className={`text-[10px] whitespace-nowrap ${
+                                                    r.done
+                                                        ? 'text-emerald-300 font-bold uppercase tracking-wider'
+                                                        : 'text-white/40'
+                                                }`}
+                                            >
+                                                {r.done ? 'Done' : relative(r.dueAt)}
+                                            </span>
                                         </button>
                                     </li>
                                 ))}

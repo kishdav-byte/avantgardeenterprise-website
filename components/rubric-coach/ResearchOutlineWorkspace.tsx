@@ -1,18 +1,24 @@
 "use client"
 
 import { useCallback, useEffect, useState } from 'react'
-import { BookOpen, Check, FileText, ListOrdered, Loader2 } from 'lucide-react'
-import type {
-    AssignmentWithRelations,
-    RcDraftSection,
-    RcOutlineSection,
-    RcSource,
+import { BookOpen, Check, FileText, ListOrdered, Loader2, ShieldCheck } from 'lucide-react'
+import {
+    OUTLINE_BLOCK_SPECS,
+    estimatePages,
+    type AssignmentWithRelations,
+    type OutlineBlockKey,
+    type RcDraftAudit,
+    type RcDraftSection,
+    type RcOutlineSection,
+    type RcSource,
 } from '@/lib/rubric-coach-types'
 import { ResearchPlaybook } from './ResearchPlaybook'
 import { GuidedOutlineBuilder } from './GuidedOutlineBuilder'
 import { SectionDraftingWorkspace } from './SectionDraftingWorkspace'
+import { RubricAuditPanel } from './RubricAuditPanel'
 
-type WorkspaceTab = 'research' | 'outline' | 'drafting'
+type WorkspaceTab = 'research' | 'outline' | 'drafting' | 'audit'
+type SupportedPhase = 'research' | 'outline' | 'drafting' | 'self_audit'
 
 export function ResearchOutlineWorkspace({
     assignment,
@@ -22,23 +28,25 @@ export function ResearchOutlineWorkspace({
     onAssignmentChange: () => void
 }) {
     const [activeTab, setActiveTab] = useState<WorkspaceTab>('research')
+    const [selectedBlockKey, setSelectedBlockKey] = useState<OutlineBlockKey>('opening')
     const [sections, setSections] = useState<RcOutlineSection[]>([])
     const [sources, setSources] = useState<RcSource[]>([])
     const [drafts, setDrafts] = useState<RcDraftSection[]>([])
-    const [focusedDraftId, setFocusedDraftId] = useState<string | null>(null)
+    const [latestAudit, setLatestAudit] = useState<RcDraftAudit | null>(null)
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState<string | null>(null)
-    const [togglingPhase, setTogglingPhase] = useState<'research' | 'outline' | 'drafting' | null>(null)
+    const [togglingPhase, setTogglingPhase] = useState<SupportedPhase | null>(null)
 
     const loadWorkspace = useCallback(async () => {
         setLoading(true)
         try {
             const res = await fetch(`/api/rubric-coach/assignments/${assignment.id}/outline`)
             const json = await res.json()
-            if (!res.ok) throw new Error(json.error || 'Could not load research & outline workspace')
+            if (!res.ok) throw new Error(json.error || 'Could not load writing workspace')
             setSections(json.sections ?? [])
             setSources(json.sources ?? [])
             setDrafts(json.drafts ?? [])
+            setLatestAudit(json.latest_audit ?? null)
             setError(null)
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Could not load workspace')
@@ -55,12 +63,14 @@ export function ResearchOutlineWorkspace({
     const researchMilestone = milestones.find((m) => m.phase === 'research')
     const outlineMilestone = milestones.find((m) => m.phase === 'outline')
     const draftingMilestone = milestones.find((m) => m.phase === 'drafting')
+    const selfAuditMilestone = milestones.find((m) => m.phase === 'self_audit')
 
     const isResearchDone = Boolean(researchMilestone?.completed_at)
     const isOutlineLocked = Boolean(outlineMilestone?.completed_at)
     const isDraftingDone = Boolean(draftingMilestone?.completed_at)
+    const isSelfAuditDone = Boolean(selfAuditMilestone?.completed_at)
 
-    async function togglePhaseMilestone(phase: 'research' | 'outline' | 'drafting', currentDone: boolean) {
+    async function togglePhaseMilestone(phase: SupportedPhase, currentDone: boolean) {
         setTogglingPhase(phase)
         try {
             const res = await fetch(`/api/rubric-coach/assignments/${assignment.id}/milestones`, {
@@ -76,35 +86,28 @@ export function ResearchOutlineWorkspace({
         }
     }
 
-    async function handleCarryToDraft(outlineSectionIds: string[]) {
-        const res = await fetch(`/api/rubric-coach/assignments/${assignment.id}/drafts`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ outline_section_ids: outlineSectionIds }),
-        })
-        const json = await res.json()
-        if (!res.ok) throw new Error(json.error || 'Could not carry block to drafting')
-        setDrafts(json.drafts ?? [])
-        const firstCarried = Array.isArray(json.carried_ids) ? (json.carried_ids[0] as string | undefined) : undefined
-        setFocusedDraftId(firstCarried ?? null)
+    function handleOpenBlockInDrafting(blockKey: OutlineBlockKey) {
+        setSelectedBlockKey(blockKey)
         setActiveTab('drafting')
     }
 
+    const totalBlocks = OUTLINE_BLOCK_SPECS.length
     const claimsFilled = sections.filter((s) => (s.claim ?? '').trim().length > 0).length
+    const totalDraftWords = drafts.reduce((sum, d) => sum + (d.word_count || 0), 0)
 
     return (
-        <div className="pt-4 border-t border-white/10 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                    <p className="text-[10px] font-black uppercase tracking-widest text-white/50">
-                        Guided Research, 4-Paragraph Outline &amp; Drafting
-                    </p>
-                </div>
+        <div className="pt-4 border-t border-white/10 space-y-4 min-w-0">
+            <div className="space-y-3">
+                <p className="text-[10px] font-black uppercase tracking-widest text-white/50">
+                    Guided Writing &amp; Outline Workspace
+                </p>
 
-                {/* 3-Step Switcher */}
-                <div className="flex flex-wrap gap-1.5">
+                {/* 4-Tab Bar */}
+                <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Guided Writing & Outline Workspace">
                     <button
                         type="button"
+                        role="tab"
+                        aria-selected={activeTab === 'research'}
                         onClick={() => setActiveTab('research')}
                         className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-[11px] font-bold uppercase tracking-wider transition-colors ${
                             activeTab === 'research'
@@ -113,11 +116,13 @@ export function ResearchOutlineWorkspace({
                         }`}
                     >
                         {isResearchDone ? <Check size={12} className="text-emerald-300" /> : <BookOpen size={12} />}
-                        1. Research ({sources.length})
+                        Research Playbook ({sources.length})
                     </button>
 
                     <button
                         type="button"
+                        role="tab"
+                        aria-selected={activeTab === 'outline'}
                         onClick={() => setActiveTab('outline')}
                         className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-[11px] font-bold uppercase tracking-wider transition-colors ${
                             activeTab === 'outline'
@@ -126,11 +131,13 @@ export function ResearchOutlineWorkspace({
                         }`}
                     >
                         {isOutlineLocked ? <Check size={12} className="text-emerald-300" /> : <ListOrdered size={12} />}
-                        2. 4-Paragraph Outline ({claimsFilled}/4)
+                        4-Stage Outline ({claimsFilled}/{totalBlocks})
                     </button>
 
                     <button
                         type="button"
+                        role="tab"
+                        aria-selected={activeTab === 'drafting'}
                         onClick={() => setActiveTab('drafting')}
                         className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-[11px] font-bold uppercase tracking-wider transition-colors ${
                             activeTab === 'drafting'
@@ -139,7 +146,22 @@ export function ResearchOutlineWorkspace({
                         }`}
                     >
                         {isDraftingDone ? <Check size={12} className="text-emerald-300" /> : <FileText size={12} />}
-                        3. Drafting ({drafts.length})
+                        Section Drafting (~{estimatePages(totalDraftWords)} pp)
+                    </button>
+
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeTab === 'audit'}
+                        onClick={() => setActiveTab('audit')}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-[11px] font-bold uppercase tracking-wider transition-colors ${
+                            activeTab === 'audit'
+                                ? 'bg-accent/15 border-accent/50 text-accent'
+                                : 'bg-white/[0.02] border-white/10 text-white/60 hover:text-white'
+                        }`}
+                    >
+                        {isSelfAuditDone ? <Check size={12} className="text-emerald-300" /> : <ShieldCheck size={12} />}
+                        Rubric Audit
                     </button>
                 </div>
             </div>
@@ -174,23 +196,35 @@ export function ResearchOutlineWorkspace({
                     onSectionsSaved={setSections}
                     onSourcesChange={setSources}
                     onToggleOutlineLock={() => togglePhaseMilestone('outline', isOutlineLocked)}
-                    onCarryToDraft={handleCarryToDraft}
+                    onOpenBlockInDrafting={handleOpenBlockInDrafting}
                     onGoToResearch={() => setActiveTab('research')}
                 />
-            ) : (
+            ) : activeTab === 'drafting' ? (
                 <SectionDraftingWorkspace
                     assignmentId={assignment.id}
                     citationStyle={assignment.citation_style}
                     sections={sections}
                     sources={sources}
                     drafts={drafts}
-                    focusedDraftId={focusedDraftId}
+                    selectedKey={selectedBlockKey}
+                    onSelectKey={setSelectedBlockKey}
                     isDraftingDone={isDraftingDone}
                     togglingDraftingDone={togglingPhase === 'drafting'}
                     onDraftsChange={setDrafts}
-                    onCarryToDraft={handleCarryToDraft}
                     onToggleDraftingDone={() => togglePhaseMilestone('drafting', isDraftingDone)}
                     onBackToOutline={() => setActiveTab('outline')}
+                />
+            ) : (
+                <RubricAuditPanel
+                    assignment={assignment}
+                    sections={sections}
+                    sources={sources}
+                    drafts={drafts}
+                    latestAudit={latestAudit}
+                    isSelfAuditDone={isSelfAuditDone}
+                    togglingSelfAudit={togglingPhase === 'self_audit'}
+                    onAuditSaved={setLatestAudit}
+                    onToggleSelfAuditDone={() => togglePhaseMilestone('self_audit', isSelfAuditDone)}
                 />
             )}
         </div>

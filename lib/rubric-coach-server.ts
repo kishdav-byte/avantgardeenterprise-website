@@ -73,10 +73,18 @@ export async function requireOwnedAssignment(
 }
 
 /**
- * Ensure all 4 canonical guided outline blocks exist in `rc_outline_sections`
- * for an assignment so source linking (`cited_in_section_ids`) and carrying
- * blocks to `rc_draft_sections` always have stable UUIDs.
+ * Ensure all 10 canonical 4-Stage Outline blocks exist in `rc_outline_sections`
+ * (`opening`, `pros_1..4`, `cons_1..4`, `opinion_closing`) so source linking
+ * (`cited_in_section_ids`) and section drafting always have stable UUIDs.
+ * Gracefully remaps any legacy 4-paragraph labels in place so existing IDs/links are preserved.
  */
+const LEGACY_OUTLINE_LABEL_MAP: Record<string, string> = {
+    paragraph_1_thesis: 'opening',
+    paragraph_2_core_argument: 'pros_1',
+    paragraph_3_counterpoint_or_pillar: 'cons_1',
+    paragraph_4_conclusion: 'opinion_closing',
+}
+
 export async function ensureCanonicalOutlineSections(
     db: SupabaseClient,
     userId: string,
@@ -92,8 +100,32 @@ export async function ensureCanonicalOutlineSections(
     if (error) return { sections: [], error: error.message }
 
     const byLabel = new Map<string, RcOutlineSection>()
-    for (const row of (existing ?? []) as RcOutlineSection[]) {
+    const rows = (existing ?? []) as RcOutlineSection[]
+    for (const row of rows) {
         if (!byLabel.has(row.label)) byLabel.set(row.label, row)
+    }
+
+    // Remap legacy 4-paragraph keys in place if their new target key does not exist yet
+    for (const [legacyKey, targetKey] of Object.entries(LEGACY_OUTLINE_LABEL_MAP)) {
+        const legacyRow = byLabel.get(legacyKey)
+        const spec = OUTLINE_BLOCK_SPECS.find((s) => s.key === targetKey)
+        if (legacyRow && spec && !byLabel.has(targetKey)) {
+            const { data: migrated } = await db
+                .from('rc_outline_sections')
+                .update({
+                    label: spec.key,
+                    position: spec.position,
+                    guiding_questions: [...spec.prompts],
+                })
+                .eq('id', legacyRow.id)
+                .eq('user_id', userId)
+                .select('*')
+                .maybeSingle()
+            if (migrated) {
+                byLabel.delete(legacyKey)
+                byLabel.set(targetKey, migrated as RcOutlineSection)
+            }
+        }
     }
 
     const missing = OUTLINE_BLOCK_SPECS.filter((spec) => !byLabel.has(spec.key))
@@ -286,7 +318,7 @@ export async function computeStatus(db: SupabaseClient, userId: string, now = ne
     const { data: profile } = await db.from('rc_profiles').select('timezone').eq('user_id', userId).maybeSingle()
     const tz = safeTimezone(profile?.timezone)
 
-    const horizon = new Date(now.getTime() + 21 * 86_400_000).toISOString()
+    const horizonMs = now.getTime() + 21 * 86_400_000
     const since = new Date(now.getTime() - 14 * 86_400_000).toISOString()
 
     const [{ data: assignments }, { data: milestones }] = await Promise.all([
@@ -299,11 +331,10 @@ export async function computeStatus(db: SupabaseClient, userId: string, now = ne
             .order('due_at', { ascending: true }),
         db
             .from('rc_milestones')
-            .select('id, assignment_id, title, phase, due_at, est_minutes, completed_at')
+            .select('id, assignment_id, title, phase, due_at, est_minutes, completed_at, position')
             .eq('user_id', userId)
-            .gte('due_at', since)
-            .lte('due_at', horizon)
-            .order('due_at', { ascending: true }),
+            .order('due_at', { ascending: true })
+            .order('position', { ascending: true }),
     ])
 
     const active = (assignments ?? []) as Pick<RcAssignment, 'id' | 'title' | 'kind' | 'due_at' | 'target_at' | 'status'>[]
@@ -311,7 +342,7 @@ export async function computeStatus(db: SupabaseClient, userId: string, now = ne
     const titleById = new Map(active.map((a) => [a.id, a.title]))
     const ms = ((milestones ?? []) as Pick<
         RcMilestone,
-        'id' | 'assignment_id' | 'title' | 'phase' | 'due_at' | 'est_minutes' | 'completed_at'
+        'id' | 'assignment_id' | 'title' | 'phase' | 'due_at' | 'est_minutes' | 'completed_at' | 'position'
     >[]).filter((m) => activeIds.has(m.assignment_id))
 
     const toItem = (m: (typeof ms)[number]): RcStatusItem => ({
@@ -324,9 +355,15 @@ export async function computeStatus(db: SupabaseClient, userId: string, now = ne
         hours_until: hoursUntil(m.due_at, now),
     })
 
-    const open = ms.filter((m) => !m.completed_at)
+    // Sort all incomplete milestones chronologically with phase-position tie-breaker
+    const open = ms
+        .filter((m) => !m.completed_at)
+        .sort((a, b) => new Date(a.due_at).getTime() - new Date(b.due_at).getTime() || a.position - b.position)
+
     const overdueMs = open.filter((m) => new Date(m.due_at) < now).map(toItem)
-    const upcomingMs = open.filter((m) => new Date(m.due_at) >= now).map(toItem)
+    const upcomingMs = open
+        .filter((m) => new Date(m.due_at) >= now && new Date(m.due_at).getTime() <= horizonMs)
+        .map(toItem)
 
     const overdueAssignments: RcStatusItem[] = active
         .filter((a) => new Date(a.due_at) < now)
@@ -383,7 +420,8 @@ export async function computeStatus(db: SupabaseClient, userId: string, now = ne
     const total = ms.length
     const doneCount = ms.filter((m) => m.completed_at).length
     const percent = total ? Math.round((doneCount / total) * 100) : 0
-    const nextUp = upcoming[0] ?? null
+    // Always point NEXT UP to the earliest incomplete milestone across active assignments
+    const nextUp = open.length > 0 ? toItem(open[0]) : upcomingDue[0] ?? overdueAssignments[0] ?? null
 
     const riskPhrase: Record<WeekendRiskLevel, string> = {
         clear: 'Your weekend looks clear.',

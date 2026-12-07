@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from 'react'
-import { Check, Circle, Loader2, Trash2 } from 'lucide-react'
+import { AlertTriangle, Check, Circle, Loader2, Trash2 } from 'lucide-react'
 import {
     ASSIGNMENT_STATUSES,
     CITATION_STYLES,
@@ -83,23 +83,33 @@ export function AssignmentDetail({
     }
 
     const criteria = a.rc_rubric_criteria ?? []
+    const nextMilestoneId =
+        [...(a.rc_milestones ?? [])]
+            .filter((m) => !m.completed_at)
+            .sort((x, y) => new Date(x.due_at).getTime() - new Date(y.due_at).getTime() || x.position - y.position)[0]
+            ?.id ?? null
+    const warnNoBufferPaper = a.kind === 'paper' && buffer === 0
 
     return (
-        <div className="p-4 pt-0 space-y-6 border-t border-white/5">
-            {/* Schedule controls */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 pt-4">
-                <label className="text-[10px] uppercase tracking-widest text-white/40 md:col-span-2">
+        <div className="p-4 pt-0 space-y-6 border-t border-white/5 min-w-0">
+            {/* Schedule controls — responsive grid prevents RESCHEDULE from overflowing card edge */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_auto] gap-3 pt-4 items-end">
+                <label className="min-w-0 text-[10px] uppercase tracking-widest text-white/40">
                     Hard due date
                     <input
                         type="datetime-local"
                         value={dueLocal}
                         onChange={(e) => setDueLocal(e.target.value)}
-                        className={`${inputClass} mt-1`}
+                        className={`${inputClass} mt-1 min-w-0`}
                     />
                 </label>
-                <label className="text-[10px] uppercase tracking-widest text-white/40">
+                <label className="min-w-0 text-[10px] uppercase tracking-widest text-white/40">
                     Finish early by
-                    <select value={buffer} onChange={(e) => setBuffer(Number(e.target.value))} className={`${inputClass} mt-1`}>
+                    <select
+                        value={buffer}
+                        onChange={(e) => setBuffer(Number(e.target.value))}
+                        className={`${inputClass} mt-1 min-w-0`}
+                    >
                         {[0, 24, 48, 72, 96, 120].map((h) => (
                             <option key={h} value={h}>
                                 {h === 0 ? 'No buffer' : `${h} hours`}
@@ -110,11 +120,22 @@ export function AssignmentDetail({
                 <button
                     disabled={busy || (dueLocal === toLocalInput(a.due_at) && buffer === a.buffer_hours)}
                     onClick={() => patch({ due_at: fromLocalInput(dueLocal), buffer_hours: buffer })}
-                    className="self-end px-4 py-2 bg-white text-black hover:bg-accent rounded-lg text-xs font-black uppercase tracking-widest disabled:opacity-30"
+                    className="w-full sm:w-auto sm:col-span-2 xl:col-span-1 sm:justify-self-end px-4 py-2 bg-white text-black hover:bg-accent rounded-lg text-xs font-black uppercase tracking-widest whitespace-nowrap disabled:opacity-30"
                 >
                     Reschedule
                 </button>
             </div>
+
+            {warnNoBufferPaper && (
+                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-start gap-2.5 text-xs text-amber-200">
+                    <AlertTriangle size={15} className="shrink-0 mt-0.5 text-amber-300" />
+                    <span>
+                        <strong>No buffer selected on a multi-page paper:</strong> Target completion lands directly on your
+                        hard deadline with zero margin for 4-stage outlining (~8–12 pages), section drafting, and rubric
+                        self-audit. Choose a 48–72 hour buffer to protect revision time.
+                    </span>
+                </div>
+            )}
 
             <div className="flex flex-wrap gap-3 items-center">
                 <select
@@ -157,10 +178,27 @@ export function AssignmentDetail({
                                 onClick={() => toggleMilestone(m.id, Boolean(m.completed_at))}
                                 className={`w-full text-left flex items-center gap-3 p-2 rounded-lg hover:bg-white/[0.03] ${m.completed_at ? 'opacity-50' : ''}`}
                             >
-                                <span className="text-accent">{m.completed_at ? <Check size={14} /> : <Circle size={14} />}</span>
-                                <span className={`flex-1 text-sm ${m.completed_at ? 'line-through' : ''}`}>{m.title}</span>
-                                <span className="text-[10px] uppercase text-white/30">{PHASE_LABEL[m.phase]}</span>
-                                <span className="text-[10px] text-white/40 w-32 text-right">{fmtDateTime(m.due_at)}</span>
+                                <span className="text-accent shrink-0">
+                                    {m.completed_at ? <Check size={14} /> : <Circle size={14} />}
+                                </span>
+                                <span className={`flex-1 min-w-0 text-sm flex flex-wrap items-center gap-2 ${m.completed_at ? 'line-through' : ''}`}>
+                                    <span>{m.title}</span>
+                                    {!m.completed_at && m.id === nextMilestoneId && (
+                                        <span className="px-1.5 py-0.5 rounded bg-accent/15 text-accent text-[9px] font-black uppercase tracking-wider">
+                                            Next up
+                                        </span>
+                                    )}
+                                </span>
+                                <span className="text-[10px] uppercase text-white/30 shrink-0">{PHASE_LABEL[m.phase]}</span>
+                                <span
+                                    className={`text-[10px] w-32 text-right shrink-0 ${
+                                        m.completed_at
+                                            ? 'text-emerald-300 font-bold uppercase tracking-wider'
+                                            : 'text-white/40'
+                                    }`}
+                                >
+                                    {m.completed_at ? 'Done' : fmtDateTime(m.due_at)}
+                                </span>
                             </button>
                         </li>
                     ))}
@@ -249,13 +287,13 @@ export function AssignmentDetail({
                 )}
             </div>
 
-            {/* Guided Research, 4-Paragraph Outline & Section Drafting */}
+            {/* Guided Writing & Outline Workspace */}
             {workspaceOpen ? (
                 <ResearchOutlineWorkspace assignment={a} onAssignmentChange={onChange} />
             ) : (
                 <div className="pt-3 border-t border-white/5 flex items-center justify-between">
                     <p className="text-[10px] font-black uppercase tracking-widest text-white/40">
-                        Research Playbook &amp; 4-Paragraph Outline
+                        Guided Writing &amp; Outline Workspace
                     </p>
                     <button
                         type="button"

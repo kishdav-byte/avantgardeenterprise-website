@@ -6,21 +6,24 @@ export const dynamic = 'force-dynamic'
 
 type Ctx = { params: Promise<{ id: string }> }
 
+const PHASE_KEYS = ['research', 'outline', 'drafting', 'self_audit'] as const
+type SupportedPhase = (typeof PHASE_KEYS)[number]
+
 const phaseToggleSchema = z.object({
-    phase: z.enum(['research', 'outline', 'drafting']),
+    phase: z.enum(PHASE_KEYS),
     completed: z.boolean(),
 })
 
-const DEFAULT_PHASE_META: Record<'research' | 'outline' | 'drafting', { title: string; est_minutes: number; position: number }> = {
+const DEFAULT_PHASE_META: Record<SupportedPhase, { title: string; est_minutes: number; position: number }> = {
     research: { title: 'Research & log sources', est_minutes: 180, position: 1 },
     outline: { title: 'Build guided outline', est_minutes: 120, position: 2 },
     drafting: { title: 'Draft all sections', est_minutes: 300, position: 3 },
+    self_audit: { title: 'Rubric self-audit & revise (target done)', est_minutes: 90, position: 4 },
 }
 
 /**
  * POST /api/rubric-coach/assignments/[id]/milestones
- * Marks or unmarks an assignment phase milestone (`research`, `outline`, `drafting`).
- * Updates the existing `rc_milestones` row if present, or creates one if the assignment kind omitted it.
+ * Marks or unmarks an assignment phase milestone (`research`, `outline`, `drafting`, `self_audit`).
  */
 export async function POST(req: NextRequest, { params }: Ctx) {
     const auth = await requireSessionUser()

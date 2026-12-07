@@ -22,7 +22,7 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
     const assignment = await requireOwnedAssignment(auth.db, auth.userId, id)
     if (!assignment) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
-    const [outlineRes, sourcesRes, draftsRes] = await Promise.all([
+    const [outlineRes, sourcesRes, draftsRes, auditRes] = await Promise.all([
         ensureCanonicalOutlineSections(auth.db, auth.userId, id),
         auth.db
             .from('rc_sources')
@@ -36,6 +36,14 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
             .eq('assignment_id', id)
             .eq('user_id', auth.userId)
             .order('position', { ascending: true }),
+        auth.db
+            .from('rc_draft_audits')
+            .select('*')
+            .eq('assignment_id', id)
+            .eq('user_id', auth.userId)
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle(),
     ])
 
     if (outlineRes.error) return NextResponse.json({ error: outlineRes.error }, { status: 500 })
@@ -46,6 +54,7 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
         sections: outlineRes.sections,
         sources: sourcesRes.data ?? [],
         drafts: draftsRes.data ?? [],
+        latest_audit: auditRes.data ?? null,
     })
 }
 

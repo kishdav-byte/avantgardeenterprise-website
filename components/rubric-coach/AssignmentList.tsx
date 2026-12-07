@@ -50,7 +50,9 @@ export function AssignmentList({
                                         </p>
                                     </div>
                                     <div className="text-right shrink-0">
-                                        <p className="text-xs font-bold text-accent">{relative(a.due_at)}</p>
+                                        <p className={`text-xs font-bold ${finished ? 'text-emerald-300' : 'text-accent'}`}>
+                                            {finished ? 'Done' : relative(a.due_at)}
+                                        </p>
                                         <div className="w-20 h-1 bg-white/5 rounded-full mt-1.5 overflow-hidden">
                                             <div className="h-full bg-accent" style={{ width: `${pct}%` }} />
                                         </div>

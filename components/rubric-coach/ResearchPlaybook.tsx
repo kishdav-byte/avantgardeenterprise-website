@@ -270,7 +270,7 @@ export function ResearchPlaybook({
                     <div className="text-xs text-white/50">
                         {isResearchDone ? (
                             <span className="text-emerald-300 font-semibold">
-                                Research &amp; synthesis milestone checked off—you can lock your 4-paragraph outline once drafted.
+                                Research &amp; synthesis milestone checked off—you can lock your 4-stage outline once drafted.
                             </span>
                         ) : (
                             <span>
@@ -303,7 +303,7 @@ export function ResearchPlaybook({
                                 onClick={onContinueToOutline}
                                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-white/15 hover:border-accent/50 text-xs font-bold uppercase tracking-wider text-accent"
                             >
-                                4-Paragraph Outline <ArrowRight size={13} />
+                                4-Stage Outline <ArrowRight size={13} />
                             </button>
                         )}
                     </div>
@@ -427,7 +427,7 @@ export function ResearchPlaybook({
                 {sources.length === 0 ? (
                     <p className="text-xs text-white/35 py-2">
                         No sources logged yet. Add the key sources from your external research notebook so you can map them
-                        to your 4-paragraph outline.
+                        across your 4-stage outline (Pros &amp; Cons).
                     </p>
                 ) : (
                     <ul className="space-y-2">
