@@ -95,6 +95,7 @@ CREATE TABLE IF NOT EXISTS public.rc_outline_sections (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX IF NOT EXISTS rc_outline_sections_assignment_idx ON public.rc_outline_sections (assignment_id, position);
 
 -- 6. Draft sections + version snapshots (Phase 2 UI)
 CREATE TABLE IF NOT EXISTS public.rc_draft_sections (
@@ -109,6 +110,7 @@ CREATE TABLE IF NOT EXISTS public.rc_draft_sections (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX IF NOT EXISTS rc_draft_sections_assignment_idx ON public.rc_draft_sections (assignment_id, position);
 
 CREATE TABLE IF NOT EXISTS public.rc_draft_section_versions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -133,6 +135,7 @@ CREATE TABLE IF NOT EXISTS public.rc_sources (
   cited_in_section_ids uuid[] NOT NULL DEFAULT '{}',
   created_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX IF NOT EXISTS rc_sources_assignment_idx ON public.rc_sources (assignment_id, created_at);
 
 -- 8. Draft audits (Phase 2 UI)
 CREATE TABLE IF NOT EXISTS public.rc_draft_audits (

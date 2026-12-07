@@ -10,6 +10,7 @@ import {
     type ExtractedRubric,
 } from '@/lib/rubric-coach-types'
 import { IntakeSourcePicker } from './IntakeSourcePicker'
+import { ResearchOutlineWorkspace } from './ResearchOutlineWorkspace'
 import { PHASE_LABEL, fmtDateTime, fromLocalInput, inputClass, toLocalInput } from './format'
 
 interface RubricResult {
@@ -30,6 +31,7 @@ export function AssignmentDetail({
     const [rubricOpen, setRubricOpen] = useState(false)
     const [pendingRubric, setPendingRubric] = useState<ExtractedRubric | null>(null)
     const [topic, setTopic] = useState(a.topic ?? '')
+    const [workspaceOpen, setWorkspaceOpen] = useState(a.kind === 'paper' || a.kind === 'project')
 
     async function patch(body: Record<string, unknown>) {
         setBusy(true)
@@ -246,6 +248,24 @@ export function AssignmentDetail({
                     </div>
                 )}
             </div>
+
+            {/* Guided Research, 4-Paragraph Outline & Section Drafting */}
+            {workspaceOpen ? (
+                <ResearchOutlineWorkspace assignment={a} onAssignmentChange={onChange} />
+            ) : (
+                <div className="pt-3 border-t border-white/5 flex items-center justify-between">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-white/40">
+                        Research Playbook &amp; 4-Paragraph Outline
+                    </p>
+                    <button
+                        type="button"
+                        onClick={() => setWorkspaceOpen(true)}
+                        className="text-[10px] font-bold uppercase tracking-widest text-accent"
+                    >
+                        Open workspace
+                    </button>
+                </div>
+            )}
         </div>
     )
 }

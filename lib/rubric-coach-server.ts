@@ -3,14 +3,16 @@ import { createHash, randomBytes } from 'crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createServerSupabase, createAdminSupabase } from '@/lib/supabaseServer'
 import { buildSchedule } from '@/lib/rubric-coach-schedule'
-import type {
-    AssignmentKind,
-    MilestonePhase,
-    RcAssignment,
-    RcMilestone,
-    RcStatusItem,
-    RcStatusPayload,
-    WeekendRiskLevel,
+import {
+    OUTLINE_BLOCK_SPECS,
+    type AssignmentKind,
+    type MilestonePhase,
+    type RcAssignment,
+    type RcMilestone,
+    type RcOutlineSection,
+    type RcStatusItem,
+    type RcStatusPayload,
+    type WeekendRiskLevel,
 } from '@/lib/rubric-coach-types'
 
 // -----------------------------------------------------------------------------
@@ -53,6 +55,73 @@ export async function requireSessionUser(): Promise<{ userId: string; db: Supaba
     } = await db.auth.getUser()
     if (!user) return null
     return { userId: user.id, db }
+}
+
+/** Verify assignment belongs to the signed-in user before mutating child tables. */
+export async function requireOwnedAssignment(
+    db: SupabaseClient,
+    userId: string,
+    assignmentId: string
+): Promise<Pick<RcAssignment, 'id' | 'title' | 'topic' | 'description' | 'citation_style' | 'due_at' | 'target_at' | 'status'> | null> {
+    const { data } = await db
+        .from('rc_assignments')
+        .select('id, title, topic, description, citation_style, due_at, target_at, status')
+        .eq('id', assignmentId)
+        .eq('user_id', userId)
+        .maybeSingle()
+    return (data as Pick<RcAssignment, 'id' | 'title' | 'topic' | 'description' | 'citation_style' | 'due_at' | 'target_at' | 'status'> | null) ?? null
+}
+
+/**
+ * Ensure all 4 canonical guided outline blocks exist in `rc_outline_sections`
+ * for an assignment so source linking (`cited_in_section_ids`) and carrying
+ * blocks to `rc_draft_sections` always have stable UUIDs.
+ */
+export async function ensureCanonicalOutlineSections(
+    db: SupabaseClient,
+    userId: string,
+    assignmentId: string
+): Promise<{ sections: RcOutlineSection[]; error?: string }> {
+    const { data: existing, error } = await db
+        .from('rc_outline_sections')
+        .select('*')
+        .eq('assignment_id', assignmentId)
+        .eq('user_id', userId)
+        .order('position', { ascending: true })
+        .order('created_at', { ascending: true })
+    if (error) return { sections: [], error: error.message }
+
+    const byLabel = new Map<string, RcOutlineSection>()
+    for (const row of (existing ?? []) as RcOutlineSection[]) {
+        if (!byLabel.has(row.label)) byLabel.set(row.label, row)
+    }
+
+    const missing = OUTLINE_BLOCK_SPECS.filter((spec) => !byLabel.has(spec.key))
+    if (missing.length > 0) {
+        const { data: inserted, error: insError } = await db
+            .from('rc_outline_sections')
+            .insert(
+                missing.map((spec) => ({
+                    user_id: userId,
+                    assignment_id: assignmentId,
+                    label: spec.key,
+                    position: spec.position,
+                    guiding_questions: [...spec.prompts],
+                    claim: '',
+                    student_notes: '',
+                }))
+            )
+            .select('*')
+        if (insError) return { sections: [], error: insError.message }
+        for (const row of (inserted ?? []) as RcOutlineSection[]) {
+            byLabel.set(row.label, row)
+        }
+    }
+
+    const ordered = OUTLINE_BLOCK_SPECS.map((spec) => byLabel.get(spec.key)).filter(
+        (row): row is RcOutlineSection => Boolean(row)
+    )
+    return { sections: ordered }
 }
 
 // -----------------------------------------------------------------------------
