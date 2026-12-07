@@ -5,7 +5,7 @@ import { supabase } from "@/lib/supabaseClient"
 
 import { motion } from "framer-motion"
 import Link from "next/link"
-import { ChefHat, Lock, Sparkles, ArrowRight, Dog, User, ShieldCheck, Mic, LayoutGrid } from "lucide-react"
+import { ChefHat, Lock, Sparkles, ArrowRight, Dog, User, ShieldCheck, Mic, LayoutGrid, GraduationCap } from "lucide-react"
 interface Tool {
     id: string
     name: string
@@ -16,9 +16,21 @@ interface Tool {
     isFree: boolean
     requiresAuth: boolean
     isAdminOnly?: boolean
+    badge?: string
 }
 
 const tools: Tool[] = [
+    {
+        id: "rubric-coach",
+        name: "Rubric Coach",
+        description: "A pacing, outlining, and rubric self-audit workspace for high school and college students. Snap your syllabus or rubric, get a reverse-scheduled plan that finishes 2–3 days early, and subscribe to it in your calendar. Coaches your process—never writes your paper.",
+        icon: <GraduationCap className="w-8 h-8" />,
+        href: "/tools/rubric-coach",
+        status: "beta",
+        isFree: true,
+        requiresAuth: true,
+        badge: "New"
+    },
     {
         id: "meal-planner",
         name: "ButlerAI",
@@ -139,6 +151,11 @@ export function IntelligentTools() {
 
                                 {/* Status badges */}
                                 <div className="absolute top-6 right-6 flex gap-2 z-10">
+                                    {tool.badge && (
+                                        <span className="px-2.5 py-0.5 rounded-full bg-secondary/20 text-secondary text-[10px] font-semibold uppercase tracking-wider">
+                                            {tool.badge}
+                                        </span>
+                                    )}
                                     {tool.status === "beta" && (
                                         <span className="px-2.5 py-0.5 rounded-full bg-accent/15 text-accent text-[10px] font-semibold uppercase tracking-wider">
                                             Beta
